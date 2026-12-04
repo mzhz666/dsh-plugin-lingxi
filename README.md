@@ -5,8 +5,8 @@
 接入后，你可以在 DSH 的模型选择器里直接选灵犀的 14 个真实模型，用你自己的灵犀账号
 对话、跑工具、消耗智点 —— 和用其他 provider 没有区别。
 
-> **npm 包名是 `dsh-plugin-lingxi`，GitHub 仓库是 `dsh-connect-lingxi`。**
-> 两者不同是因为 `dsh-connect-lingxi` 这个名字在 npm 上已被另一个同类项目占用。
+> **npm 包名和 GitHub 仓库名都是 `dsh-plugin-lingxi`，插件市场里显示的是
+> `mzhz666/dsh-plugin-lingxi`（用户名/仓库名）。**
 
 ---
 
@@ -61,7 +61,7 @@
 dsh plugin --profile desktop add dsh-plugin-lingxi
 
 # 或者直接从 GitHub 装（不需要 npm 上有包）
-dsh plugin --profile desktop add github:mzhz666/dsh-connect-lingxi
+dsh plugin --profile desktop add github:mzhz666/dsh-plugin-lingxi
 ```
 
 两条命令装出来的东西**完全一样** —— `package.json` 的 `name` 都是 `dsh-plugin-lingxi`，
@@ -78,7 +78,7 @@ pnpm add dsh-plugin-lingxi
 或者从源码拷（改代码调试时用）：
 
 ```powershell
-git clone https://github.com/mzhz666/dsh-connect-lingxi.git `
+git clone https://github.com/mzhz666/dsh-plugin-lingxi.git `
   "$env:USERPROFILE\.dsh\plugins\dsh-plugin-lingxi"
 
 $src = "$env:USERPROFILE\.dsh\plugins\dsh-plugin-lingxi"

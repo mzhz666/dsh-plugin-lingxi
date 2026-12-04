@@ -13,7 +13,7 @@
 
 ```powershell
 # 1. 放到插件目录
-git clone https://github.com/mzhz666/dsh-connect-lingxi.git `
+git clone https://github.com/mzhz666/dsh-plugin-lingxi.git `
   "$env:USERPROFILE\.dsh\plugins\dsh-connect-lingxi"
 
 # 2. 同步到 profile（DSH 从 profiles 加载，不会自动跟随源码）
