@@ -2,11 +2,12 @@
 
 把 **WPS 灵犀**（金山办公 AI 助手）接入 [DeepSeek Harness](https://github.com/deepseek-ai/dsh)。
 
-接入后，你可以在 DSH 的模型选择器里直接选灵犀的 14 个真实模型，用你自己的灵犀账号
-对话、跑工具、消耗智点 —— 和用其他 provider 没有区别。
+接入后，在 DSH 的模型选择器里就能选灵犀的 14 个真实模型，支持**原生工具调用**
+和**图片输入**，用你自己的灵犀账号对话、跑工具、消耗智点 —— 和用其他 provider
+没有区别。
 
-> **npm 包名和 GitHub 仓库名都是 `dsh-plugin-lingxi`，插件市场里显示的是
-> `mzhz666/dsh-plugin-lingxi`（用户名/仓库名）。**
+> **安装时用 `dsh-plugin-lingxi`。** npm 包名、GitHub 仓库名、插件市场条目
+> 现在完全一致（市场里显示 `mzhz666/dsh-plugin-lingxi`）。
 
 ---
 
