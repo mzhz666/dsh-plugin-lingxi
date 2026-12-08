@@ -103,11 +103,19 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 
 #### 换设备：导出 / 导入账号
 
-扫码登录要开本机的 Edge / Chrome 才能读到 Cookie，**手机上做不到**。
+扫码登录要开本机的 Edge / Chrome 才能读到 Cookie，而 `BROWSER_CANDIDATES`
+里全是 `%ProgramFiles%\...` 的 Windows 路径 —— **Linux、macOS、手机上都找不到浏览器**。
+
 所以设置卡片里有「账号迁移」：
 
 1. **电脑上**：登录好 → 点「导出账号」→ 复制文本框里的 JSON
 2. **新设备上**：点「导入账号」→ 粘贴 → 「校验」→ 「确认导入」
+
+> **手机上能用这套流程。** 已在 DSH Go（Android，本机引擎）实测通过：
+> 从电脑导出、在 DSH Go 的插件设置卡片里导入，导入后智点余额正常显示。
+>
+> 但要注意：**扫码登录在手机上永远不可用**（没有 Edge/Chrome），
+> 只能用导入。凭据过期后要重新从电脑导出一次。
 
 文件是一个 JSON 数组，长这样：
 
