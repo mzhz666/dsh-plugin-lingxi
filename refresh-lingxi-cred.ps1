@@ -113,17 +113,84 @@ $json = & $py $pyPath $work
 if ($LASTEXITCODE -ne 0) { throw "解密失败: $json" }
 $c = $json | ConvertFrom-Json
 
-# 5. 落盘
-$cred = [ordered]@{
+# 5. 落盘（多账号 v2 格式）
+#
+# 4.0 起凭据文件是：
+#   { version: 2, activeId, accounts: [{ id, uid, kso_sid, wps_sid, ... }] }
+#
+# 这个脚本原来会**整个覆盖**文件，导致已有的其它账号被冲掉。
+# 现在改成：读出现有账号 → 按 uid 覆盖或追加 → 保留其它账号 → 写回。
+#
+# 老格式（顶层直接是 kso_sid）也能读，自动升成 v2。
+$capturedAt = (Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz')
+$newRecord = [ordered]@{
+  id          = "$($c.uid)"
+  uid         = "$($c.uid)"
   kso_sid     = $c.kso_sid
   wps_sid     = $c.wps_sid
-  uid         = $c.uid
-  captured_at = (Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz')
+  captured_at = $capturedAt
+  source      = 'refresh-script'
+  enabled     = $true
 }
-$cred | ConvertTo-Json | Set-Content -Path $CredPath -Encoding UTF8
 
-Write-Host "已写入 $CredPath"
-Write-Host "  uid     = $($cred.uid)"
-Write-Host "  kso_sid = $($cred.kso_sid.Substring(0,24))…  (len $($cred.kso_sid.Length))"
+$accounts = @()
+$activeId = "$($c.uid)"
+
+if (Test-Path $CredPath) {
+  try {
+    $old = Get-Content -Path $CredPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($old.accounts) {
+      # 已经是 v2：保留其它账号
+      $accounts = @($old.accounts)
+      if ($old.activeId) { $activeId = "$($old.activeId)" }
+    } elseif ($old.kso_sid -and $old.uid) {
+      # 老格式：先把它升成一条记录
+      $accounts = @([ordered]@{
+        id          = "$($old.uid)"
+        uid         = "$($old.uid)"
+        kso_sid     = $old.kso_sid
+        wps_sid     = $old.wps_sid
+        captured_at = $old.captured_at
+        source      = if ($old.source) { $old.source } else { 'file' }
+        enabled     = $true
+      })
+    }
+  } catch {
+    Write-Host "  读取现有凭据失败（将当作空文件处理）: $($_.Exception.Message)" -ForegroundColor Yellow
+  }
+}
+
+# 按 uid 覆盖或追加
+$found = $false
+for ($i = 0; $i -lt $accounts.Count; $i++) {
+  if ("$($accounts[$i].uid)" -eq "$($c.uid)") {
+    # 保留用户手动设置的备注（note）
+    $note = $accounts[$i].note
+    $accounts[$i] = $newRecord
+    if ($note) { $accounts[$i]['note'] = $note }
+    $found = $true
+    break
+  }
+}
+if (-not $found) {
+  $accounts += $newRecord
+  # 原本没有 activeId（空文件）时，把新号设为当前
+  if ($accounts.Count -eq 1) { $activeId = "$($c.uid)" }
+}
+
+$doc = [ordered]@{
+  version  = 2
+  activeId = $activeId
+  accounts = $accounts
+}
+$doc | ConvertTo-Json -Depth 10 | Set-Content -Path $CredPath -Encoding UTF8
+
+Write-Host "已写入 $CredPath（共 $($accounts.Count) 个账号）"
+Write-Host "  uid     = $($c.uid)"
+Write-Host "  kso_sid = $($c.kso_sid.Substring(0,24))…  (len $($c.kso_sid.Length))"
+if ($accounts.Count -gt 1) {
+  Write-Host "  现有账号：" -NoNewline
+  Write-Host (($accounts | ForEach-Object { "$($_.uid)" }) -join ', ')
+}
 Write-Host ''
 Write-Host "插件会自动检测到文件变化，无需重启 DSH。"
