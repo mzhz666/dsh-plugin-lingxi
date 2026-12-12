@@ -307,6 +307,13 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
   请先用小号验证，或者干脆不要在这个账号上用。
 - 作者不对因使用本插件导致的服务中断、协议变更导致的失效负责。
 
+## 致谢
+
+- **[@Simon404Error](https://github.com/Simon404Error)** —— 多账号凭据存储
+  （`lib/credential-store.js`）与签到分账的设计与实现，来自
+  [PR #1](https://github.com/mzhz666/dsh-plugin-lingxi/pull/1)。
+  `__legacy__` 迁移位、按 uid 幂等、纯函数可离线单测这些思路都是他提出的。
+
 ## 许可
 
 MIT
