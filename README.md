@@ -310,9 +310,15 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 ## 致谢
 
 - **[@Simon404Error](https://github.com/Simon404Error)** —— 多账号凭据存储
-  （`lib/credential-store.js`）与签到分账的设计与实现，来自
+  与签到分账的设计与实现，来自
   [PR #1](https://github.com/mzhz666/dsh-plugin-lingxi/pull/1)。
+
+  他贡献的部分：`lib/credential-store.js` 的基础实现、
+  `test/credential-store.test.mjs`、`test/autocheckin-multi.test.mjs`（两个测试文件未作修改）。
   `__legacy__` 迁移位、按 uid 幂等、纯函数可离线单测这些思路都是他提出的。
+
+  在此基础上我加了：`note` 字段（用户备注，与自动获取的 `nickname` 分开）、
+  `updateAccountNickname`、以及「登出只移除当前账号」的语义修正。
 
 ## 许可
 
