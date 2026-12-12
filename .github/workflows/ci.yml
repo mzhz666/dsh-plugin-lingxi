@@ -72,6 +72,21 @@ jobs:
           fi
           echo "敏感信息扫描通过"
 
+  test:
+    name: 离线单测
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 多账号凭据与自动签到单测
+        # 这些测试全是纯逻辑 + 临时目录，不需要真实登录态，CI 里可以跑。
+        # 来源：PR #1（Simon404Error）—— 存储层和签到分账的测试是他写的。
+        run: npm test
+
   docs:
     name: 文档链接检查
     runs-on: ubuntu-latest

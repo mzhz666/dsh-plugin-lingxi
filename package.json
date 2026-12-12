@@ -2,7 +2,7 @@
   "name": "dsh-plugin-lingxi",
   "displayName": "DSH Connect 灵犀",
   "description": "把 WPS 灵犀（金山办公 AI 助手）接入 DeepSeek Harness。默认走纯 HTTP 的 agent 通道：14 个真实模型、原生 tool_calls、图片输入，只需登录态、不需要本机客户端。另提供 app-server RPC 备用通道（能看单次智点消耗）与免费降级通道。含三条通道开关、模型启用选择（带智点倍率）、每日自动签到。",
-  "version": "3.8.1",
+  "version": "4.0.0",
   "license": "MIT",
   "author": "mzhz",
   "repository": {
@@ -21,7 +21,8 @@
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/appserver-rpc.js",
     "precheck": "node scripts/prepublish-check.mjs",
-    "prepublishOnly": "npm run check && npm run precheck"
+    "test": "node --test test/credential-store.test.mjs test/autocheckin-multi.test.mjs",
+    "prepublishOnly": "npm run check && npm run test && npm run precheck"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
