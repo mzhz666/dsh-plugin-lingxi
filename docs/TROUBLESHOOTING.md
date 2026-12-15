@@ -53,18 +53,29 @@
 不再给 `contextWindow` 封顶；什么时候压缩交给 DSH 的 `compaction-basic`
 （默认 80% 阈值），上游自己的 `compaction_limit` 是 350000。
 
-下面是 2026-11-24 的投喂实测记录（此前据此把常量定为 300000 保守值）：
+同时 `maxTokens` 改为 `min(上游 max_new_tokens, 窗口 × 0.25)` —— 有些模型的
+`max_new_tokens` 等于甚至超过整个窗口（kimi-k3、doubao_seed_2_1_pro），
+不收紧会让 DSH 算出负的压缩阈值、直接报 `TargetPressureConfigError`。
 
-| 输入 | 结果 |
+### 「30 万上限」不适用于 agent-runtime 通道（2026-12-15 实测）
+
+下面这张表是 2026-11-24 的记录，但**它测的是旧 assistant 端点**
+（`/api/aigc/v3/assistant/`），插件现在走的是
+`/api/public/v1/agent-runtime/chat/completions`，两条通道限制不同。
+
+实测反驳：一个真实会话跑到 `pressureTokens = 476,423`（占 1M 的 45.4%），
+请求正常完成，既没报错也没静默返回空。
+
+所以**不要**为「30 万」加主动压缩提示。让 DSH 按 80% 阈值（~72 万）正常压缩。
+
+| 输入 | 结果（旧 assistant 端点，仅供参考） |
 |---|---|
 | 中文 390K 字符 | 通过 |
 | 中文 420K 字符 | 失败 |
 | 英文 1.2M 字符 | 通过 |
 | 英文 1.5M 字符 | 失败 |
 
-交汇点在 ≈30 万 token，与 `compaction_limit: 350000` 同量级。
-超过 ~30 万 token 的投喂仍可能触发上游 `PromptTokenExceedLimit`（甚至
-HTTP 200 但正文为空），这一点没变。
+⚠️ 将来复测上限时**别再用 assistant 端点**，那条通道的结论不能代表 agent-runtime。
 
 ---
 
