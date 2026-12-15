@@ -49,7 +49,11 @@
 
 早期版本把上游的超限错误吞掉了。修法：识别超限类错误后显式抛 `context_length_exceeded`。
 
-`LINGXI_CONTEXT_WINDOW = 300000` 是实测出来的，不是看文档：
+**2026-12-15 更新**：`LINGXI_CONTEXT_WINDOW` 已从 300000 恢复为上游真值 **1048576**，
+不再给 `contextWindow` 封顶；什么时候压缩交给 DSH 的 `compaction-basic`
+（默认 80% 阈值），上游自己的 `compaction_limit` 是 350000。
+
+下面是 2026-11-24 的投喂实测记录（此前据此把常量定为 300000 保守值）：
 
 | 输入 | 结果 |
 |---|---|
@@ -59,6 +63,8 @@
 | 英文 1.5M 字符 | 失败 |
 
 交汇点在 ≈30 万 token，与 `compaction_limit: 350000` 同量级。
+超过 ~30 万 token 的投喂仍可能触发上游 `PromptTokenExceedLimit`（甚至
+HTTP 200 但正文为空），这一点没变。
 
 ---
 
