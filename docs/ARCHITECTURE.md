@@ -11,7 +11,7 @@
 | # | 通道 | 端点 | 能选模型 | 真实 token | 单次智点 | 工具调用 | 本插件用它吗 |
 |---|---|---|---|---|---|---|---|
 | ① | 免费 HTTP | `/api/aigc/v3/assistant/...` | ❌ 恒 `model-s` | ❌ | ❌ | ❌ 上游已砍 | ✅ `lingxi` |
-| ② | **HTTP Agent** | `/api/public/v1/agent-runtime/chat/completions` | ✅ 14 个 | ✅ | ❌ | ✅ **原生 `tool_calls`** | ✅ **`lingxi-http`（默认）** |
+| ② | **HTTP Agent** | `/api/public/v1/agent-runtime/chat/completions` | ✅ 14 个 | ✅ | ✅ 账本按 `session_id` 对账 | ✅ **原生 `tool_calls`** | ✅ **`lingxi-http`（默认）** |
 | ③ | app-server RPC | 本机 `lingxi.exe --stdin` | ✅ 14 个 | ✅ | ✅ `credit_consumed` | ⚠️ 提示词模拟 | ✅ `lingxi-rpc`（备用） |
 | ④ | cowork | 客户端自己用 | ✅ | ✅ | ✅ | ✅ | 早期用过，2.0 已弃 |
 
@@ -23,11 +23,19 @@
 - **不需要本机客户端** —— 只要登录 cookie
 - 协议是三步握手：建会话 → 领 run → 对话（详见 `lib/lingxi-http.js` 头部注释）
 
-**③（app-server RPC）降为备用**，唯一不可替代的价值是：
+**③（app-server RPC）降为备用**，它不可替代的价值是：
 
-- 能拿到**单次消耗的智点**（`run.end` 的 `credit_consumed`）；HTTP 通道的 SSE 里
-  没有这个字段，余额在对话前后也不变，拿不到
+- 单次消耗的智点直接由 `run.end` 的 `credit_consumed` 给出，不用额外查询
 - 两条通道失效原因不同，互为备份
+
+**②（HTTP Agent）的智点消耗**：对话 SSE 里确实没有这个字段，但官方客户端的
+账单接口（`GET /api/public/v1/credits/transaction/list/v2?type=expense`）每条记录都带
+`session_id` 和 `task_consumed` / `actual_deducted`。插件每轮都知道自己建的
+`session_id`，流结束后只读查一次账本就能对上号（同样适用「本轮消耗」显示）。
+
+两条通道的消耗都会通过 `lib/credit-capture.js` 的关联 id 机制注入到该轮
+assistant 消息的 `usage.lingxiCredits`，由前端底部显示「灵犀 · 本轮消耗 X 智点」。
+标题生成 / 压缩摘要等宿主内部调用（`purpose` 有值）不捕获。
 
 ③ 的工具调用是**提示词模拟**，可靠性不如原生 —— 详见 [TOOL-CALLING](TOOL-CALLING.md)。
 

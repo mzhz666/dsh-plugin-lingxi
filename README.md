@@ -259,8 +259,9 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 
 **Q：需要装灵犀客户端吗？**
 
-**不需要。** 默认的 `lingxi-http` 通道只要登录态。只有你主动打开备用通道
-`lingxi-rpc`（为了看单次智点消耗）时才需要客户端。
+**不需要。** 默认的 `lingxi-http` 通道只要登录态，**每轮智点消耗也照常显示**
+（流结束后只读查一次官方账单接口，按本轮 `session_id` 对账）。只有你主动打开备用通道
+`lingxi-rpc` 时才需要客户端。
 
 ---
 

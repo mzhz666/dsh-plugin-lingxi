@@ -28,6 +28,11 @@
 `lingxi-rpc` 能拿到真实智点（`run.end` 的 `credit_consumed`）和真实 token
 （`token_usage.updated`）。
 
+`lingxi-http` 的对话 SSE 里没有智点字段，但流结束后插件会只读查一次账本
+（`GET /api/public/v1/credits/transaction/list/v2?type=expense`），按本轮
+`session_id` 对出 `task_consumed` / `actual_deducted`。查不到就显示「未计价」，
+不影响对话。回复底部的「灵犀 · 本轮消耗 X 智点」来自这个机制（两条通道都支持）。
+
 ---
 
 ## 缓存 token 永远是 0
