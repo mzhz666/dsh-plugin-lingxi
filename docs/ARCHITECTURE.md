@@ -35,7 +35,16 @@
 
 两条通道的消耗都会通过 `lib/credit-capture.js` 的关联 id 机制注入到该轮
 assistant 消息的 `usage.lingxiCredits`，由前端底部显示「灵犀 · 本轮消耗 X 智点」。
-标题生成 / 压缩摘要等宿主内部调用（`purpose` 有值）不捕获。
+
+**宿主内部调用（`purpose` 有值）也计入**（2026-12-23 起）：标题生成、时间线报告、
+压缩摘要等调用同样真扣智点，关联头里带 `purpose` 与宿主会话 id 传到 shim；它们
+不挂到任何 assistant 消息，而是由 `lib/credit-meter.js` 单独记成 `kind:'internal'`
+（带 `hostSessionId` 与发起时间 `startedAt`），照常约 10 分钟后按账单对账。前端
+把 `startedAt` 落在一轮窗口内的内部调用并入该轮「本轮消耗」，并在括号里注明几次、
+多少智点（例如「灵犀 · 本轮消耗 15 智点（含 2 次内部调用 14 智点）」）。实测一
+个 3 轮会话：29 步主对话 97 + 内部调用 16（3 次标题 3 + 1 次时间线 13）= 账户实际
+扣费 113；旧版只显示 97。没有 `purpose` 且不落记录的调用（测速、非 200 作废）仍
+只参与余额差计量。
 
 ③ 的工具调用是**提示词模拟**，可靠性不如原生 —— 详见 [TOOL-CALLING](TOOL-CALLING.md)。
 
@@ -304,6 +313,41 @@ DSH 会在同一个 step 里并发发多个请求（主对话 + 会话标题生�
 比一次性长 `setTimeout` 更可靠：后者在电脑休眠时不走、系统时钟被改会算错。
 
 状态存在 `~/.dsh/dsh-connect-lingxi.autocheckin.json`，保留 60 天，原子写。
+
+### 排程：两个独立定时器 + 随机浮动（2026-12-24）
+
+- **两个定时器**（都在 `startAutoCheckIn` 里，各用 `setInterval(15000)` + 启动后一次性补跑）：
+  签到 `checkinTick` 基准 `autoCheckInHour:autoCheckInMinute`（默认 00:05）；
+  专家对话 `expertTick` 基准 `autoExpertChatHour:autoExpertChatMinute`（默认 00:10）。
+  两者单飞标志分开（`running` / `expertRunning`），专家任务不再依赖自动签到开关或签到结果。
+- **随机浮动**：`lib/auto-schedule.js`（纯函数，可单测）。`autoJitter`（默认开）、`autoJitterSec`
+  （60~120 秒，默认 90）、`autoJitterEarliestMinute`（默认 2 → 00:02:00）。
+  每天第一次评估用 `evaluateDue` 在窗口 `[max(最早时刻, 基准-j), 基准+j]` 内随机抽出**当天的固定目标时刻**，
+  写入 `~/.dsh/dsh-connect-lingxi.schedule.json` 的 `days[kind]`（`{date, targetAt}`），之后每个 tick 只跟它比较。
+  窗口被最早时刻截断时（基准太早）窗口抬到 `[最早时刻, 最早时刻+2j]`。
+  因此开着浮动实际执行绝不早于当天 00:02:00，不会串到前一天。
+- **执行与重试**：`planTick` 给出 `idle / run / done / wait / exhausted`；`run` 后成功记 `ranAt`（当天不再触发），
+  失败记 `retries++` 与 `nextRetryAt = now+5min`，最多 3 次；跨天自动重抽。
+  GET `/autocheckin` 会带上 `nextAt`（签到下次）、`nextExpertAt`（专家下次）、`schedule`（今天抽好的目标）。
+
+### 每日专家模式对话任务（`daily_expert_mode`，+50）双通道
+
+`lib/auto-expert.js` 管这条任务：先查成长计划状态，`incomplete` 才需要发一次**专家模式**对话，
+然后轮询到 `claimable` 并 `POST /growth_plan/tasks/daily_expert_mode/claim` 领取。
+
+- **HTTP 云端专家（优先）** `runCloudExpertChatOnce`：纯 HTTP/WS，不依赖本机客户端。
+  `POST /api/aioffice/v1/cowork/sessions {session_type:'cowork_web'}` → WebSocket
+  `/api/aioffice/v1/cowork/sessions/{sid}/sandbox/completions/ws` → 发 `user.input`
+  （`expect_model:'plan_pro'`、`current_mode:'agent'`、`permission_mode:'default'`、
+  `client_ingress:'native'`、`headers@data:{client_type:'lingxi_claw',open_position:'clawapp'}`）→
+  等 `run.end`（`credit_consumed`）→ `DELETE /api/public/v1/sessions/{sid}` 清理会话。
+  2026-12-24 实测扣 1 智点、`run.end` 后 0.2 秒任务变 claimable。WS 客户端是
+  `lib/ws-lite.js`（基于 `node:tls`，支持握手携带 Cookie，无第三方依赖）。
+- **app-server RPC（兜底）** `runExpertChatOnce`：本机 `lingxi.exe --stdin` + `pro` 模型，扣约 2 智点。
+- **通道顺序与冲突**：`httpEnabled` 开着就先 HTTP；失败或没点亮才走 RPC。`rpc` 客户端懒创建，
+  只在真要走 RPC 时才启动。`runDailyExpert` 内有模块级单飞表（`date:accountId`），
+  同一账号同一天的并发触发复用同一个 Promise；上游已是 `claimable`/`claimed` 时不发对话。
+  实际用的通道记在 `~/.dsh/dsh-connect-lingxi.autoexpert.json` 的 `via` 字段（`http`/`rpc`）。
 
 ---
 

@@ -49,6 +49,8 @@
 
 **默认只开 `lingxi-http`。** 你只需要登录，不需要装任何客户端。
 
+各版本更新内容见 [CHANGELOG.md](CHANGELOG.md)。
+
 ---
 
 ## 安装
@@ -163,6 +165,59 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 
 卡片上还有近 7 天网格，能一眼看出连续签到情况。
 
+### 灵犀 2.0「成长计划」（2026-12-22 起）
+
+灵犀客户端 2.0 起签到改成了「灵犀成长计划」，插件已同步：
+
+- **每日登录奖励**（即签到）：体验版每天 100 智点、每月上限 1,500；订阅用户每天 200、无月度上限；领取后 31 天有效。签到接口换成 `GET /api/public/v1/growth_plan` + `POST /api/public/v1/growth_plan/tasks/{task_key}/claim`。月度额度领满会返回 `limit_reached`，界面显示「本月已领满」。
+- **连续活跃奖励**：连续完成「专家模式」对话 3 / 7 / 14 / 28 天，分别发 100 / 200 / 300 / 500 智点（订阅翻倍）；节点可领时带 `period_key`，领奖 body 为 `{ period_key }`。
+- **每日任务**：每日专家模式对话 +50 智点。
+- **成长任务**：下载客户端 +800、定时任务 / 记忆 / 云文档 / 技能各 +100（一次性）。
+
+### 每日专家模式对话 +50（自动，可选）
+成长计划里 `daily_expert_mode` 要求「用专家模式完成一次对话」。插件可以每天自动做一次：
+
+- **两条能点亮任务的通道**（都真扣智点，记录里 `via` 字段注明实际用的通道）：
+  - **HTTP 云端专家（优先）**：纯 HTTP/WS 打 `lingxi.wps.cn` —— 建 `cowork_web` 会话 → 连
+    `/api/aioffice/v1/cowork/sessions/{sid}/sandbox/completions/ws` → 发 `user.input`
+    （`expect_model: "plan_pro"`、`client_ingress: "native"`、`headers@data: {client_type:"lingxi_claw", open_position:"clawapp"}`）。
+    **不需要本机灵犀客户端**，只要登录 cookie；实测 `run.end` 后任务立刻变 claimable，扣 **1 智点**。
+  - **app-server RPC（兜底）**：本机 `lingxi.exe --stdin`，`model: { provider:'lingxi', model_name:'pro' }`，实测扣约 2 智点。
+  - 不算数的旧路径：HTTP agent 通道 `lingxi-http` 的模型对话（哪怕带 `with_expert`）、以及 RPC 的 `hy4-flash` 会话 —— 任务仍 incomplete。
+- **通道选择**：`httpEnabled` 开着就先走 HTTP；HTTP 报错、或回了话但任务没点亮，才回退到 RPC（需要本机装有灵犀客户端）。
+  `httpEnabled` 关掉时只走 RPC。两条都开着时先 HTTP、成功了就不再碰 RPC。
+- **不冲突 / 不重复**：每个账号每天只发一次 —— 跑前先看上游任务状态（`claimed` 跳过、`claimable` 只领不发）；
+  同账号同一天的并发触发（定时任务与手动「立即执行」撞车、或双通道）在 `auto-expert.js` 里有单飞表合并成一次。
+- **成本**：一句「好」→ 专家模型回一句。HTTP 云端约 1 智点、RPC 约 2 智点换 +50，净赚约 48~49。
+- **开关**：设置卡片「每日专家模式对话 +50」块里的开关（`autoExpertChat`，默认**关**）。
+  开启后由**独立的定时器**每天到点执行（不再挂在自动签到的 tick 上，签到关掉或失败都不影响它）；
+  默认 00:10，可在卡片里单独选时间（`autoExpertChatHour` / `autoExpertChatMinute`）；多账号逐个跑。
+- **随机浮动（2026-12-24 起）**：自动签到与专家对话都受 `autoJitter` 控制（默认开）。每天第一次评估时在
+  基准时间 ± `autoJitterSec`（60~120 秒，默认 90）内随机一个**当天固定**的目标时刻，存入
+  `~/.dsh/dsh-connect-lingxi.schedule.json`，之后到点才执行、跨重启不变。开了浮动后实际执行时间
+  **绝不早于当天 00:02:00**（`autoJitterEarliestMinute`，默认 2 分钟）——避免负向浮动把签到推到前一天；
+  基准早于 00:02 时窗口整体从 00:02 起算。当天已成功执行后不再触发（`ranAt`）；失败 5 分钟后重试，最多 3 次；
+  跨天自动重抽。可在卡片里开关与选幅度，最早时刻在设置文件里调 `autoJitterEarliestMinute`。
+- **手动**：同一块的「立即执行一次」或 `POST /plugins/dsh-plugin-lingxi/expert`。
+- **不重复（本地记录）**：`~/.dsh/dsh-connect-lingxi.autoexpert.json`；跑前先看上游任务状态，
+  已经是 `claimable` 就只领不发对话，`claimed` 就直接跳过。
+- **依赖**：HTTP 云端专家只依赖登录 cookie；RPC 兜底才需要本机装有灵犀客户端（`lingxi.exe --stdin`，独立懒启动）。
+
+老接口 `/api/public/v1/tasks` 仍可用但已过时（7 天签到周期被换掉）。
+插件优先走成长计划接口，拿不到时回落老接口，界面自动切换两套展示。
+
+### HTTP 通道 DSML 兜底（2026-12-22）
+
+`lingxi-http` 通道下，模型偶尔不走原生 `tool_calls`，而是把工具调用写成 DSML 文本
+（`<｜DSML｜tool_calls><｜DSML｜invoke name="…">…` 及其双竖线/空格/`calls` 别名变体）
+直接放进正文，DSH 会把整段标记当普通文字渲染、工具不执行。
+
+`lib/dsml-fallback.js` 会在 `http-chat.js` 的出站方向做兜底还原，条件全部满足才介入：
+请求带了 tools、上游没有原生 `tool_calls`、正文出现完整闭合的 DSML 块、工具名在本次
+传给上游的 tools 列表里、参数是合法 JSON 对象、标记不在 Markdown 代码围栏内。
+任何一条不满足就原样当文本输出。流式下跨分片的标记会先缓冲到闭标签；上游中途报错
+时已缓冲文本照样放出，不丢字。原生 `tool_calls` 与纯对话路径完全不受影响。
+
 ---
 
 ## 图片输入
@@ -259,9 +314,24 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 
 **Q：需要装灵犀客户端吗？**
 
-**不需要。** 默认的 `lingxi-http` 通道只要登录态，**每轮智点消耗也照常显示**
-（流结束后只读查一次官方账单接口，按本轮 `session_id` 对账）。只有你主动打开备用通道
-`lingxi-rpc` 时才需要客户端。
+**不需要。** 默认的 `lingxi-http` 通道只要登录态，**每步智点消耗都实时显示**
+（流一结束就采样官方 `credits/balance` 的差值；工具调用步骤同样即时出现）。
+
+- 同一时刻只有一个调用在结束时，实时值就是最终账单的精确扣费。
+- 多个调用同时结束（例如工具步与标题生成重叠）时，差值按个数均分并显示「约 N」，
+  同时把这一步登记到本地对账文件；约 10 分钟后官方账单（`transaction/list/v2`）
+  出现对应记录，插件按 `session_id` + `run_id` 自动换成账单里的权威值（界面会轮询
+  宿主路由 `/plugins/dsh-plugin-lingxi/credit-turns`，无需刷新页面）。
+- 实时值没测出来（网络抖动等）的步骤显示「账单待结算」，同样在对上账单后补上。
+- 对账文件在 `~/.dsh/dsh-connect-lingxi.credits.json`，只保存关联 id 与金额，
+  不保存对话内容；账单查询是只读 GET，约每几分钟一次，直到对上或超时（约 45 分钟）。
+- **宿主内部调用也计入「本轮消耗」**：标题生成、时间线报告、压缩摘要等调用同样真扣智点。它们带
+  `purpose` 与宿主会话 id 走同一条通道，由 `credit-meter` 单独记为 `kind:'internal'` 并照常对账；
+  界面按发起时间把它们归到所在的那一轮，和对话步骤合并显示，并在括号里注明其中有多少来自内部调用
+  （例如「灵犀 · 本轮消耗 15 智点（含 2 次内部调用 14 智点）」）。这样各轮页脚之和等于账户实际扣费；
+  测试/测速等无从归属的调用仍只参与余额差计量，不落记录、不显示。
+
+只有你主动打开备用通道 `lingxi-rpc` 时才需要客户端。
 
 ---
 

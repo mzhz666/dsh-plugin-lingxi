@@ -21,7 +21,7 @@
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/appserver-rpc.js",
     "precheck": "node scripts/prepublish-check.mjs",
-    "test": "node --test test/credential-store.test.mjs test/autocheckin-multi.test.mjs",
+    "test": "node --test test/credential-store.test.mjs test/autocheckin-multi.test.mjs test/credit-meter.test.mjs test/credit-capture.test.mjs test/auto-expert.test.mjs test/auto-schedule.test.mjs test/auto-schedule-state.test.mjs",
     "prepublishOnly": "npm run check && npm run test && npm run precheck"
   },
   "engines": {
@@ -43,6 +43,7 @@
     "docs",
     "cordis.patch.yml",
     "refresh-lingxi-cred.ps1",
+    "CHANGELOG.md",
     "README.md",
     "CONTRIBUTING.md",
     "LICENSE"
@@ -82,3 +83,4 @@
     }
   }
 }
+
