@@ -245,9 +245,31 @@ rpc.request('run/start', {
 
 ### 思考档位
 
-`pro` / `max` / `mimo-v2.6-pro` / `minimax_m3` **没有** `reasoning_efforts` 字段，
-但它们照样吐 `c_reasoning` 思考流 —— 所以模型描述符里 `reasoning` 恒为 `true`，
-否则这四个模型的思考块在 DSH 里会直接不显示。
+上游（HTTP `/api/aioffice/v1/sessions/plans` 与 RPC `model/list`）给内置模型的
+`reasoning_efforts` 只有两种真实形态：
+
+- 声明了档位的模型（2026-12-26 实测 11 个：`deepseek-v4.1-flash-1214`、`deepseek-v4-pro-0813`、
+  `qwen3.8_flash`、`qwen4_max`、`GLM-5.4`、`GLM-5.3-Flash`、`GLM-5.3`、`minimax_m4`、
+  `doubao_seed_2_1_pro_260628`、`kimi-k3`、`kimi-k3.1-pro`）返回 `["low","high","max"]`；
+- `pro` / `max` / `mimo-v2.6-pro` / `hy4` / `hy4-flash` **没有** `reasoning_efforts` 字段，
+  不能选档位。
+
+官方灵犀客户端对内置模型也只渲染 `low / high / max` 三档（「低 / 高 / 超高」），
+没有字段的模型不渲染思考强度控件。
+
+DSH 的 `getSupportedThinkingLevels` 只隐藏 `thinkingLevelMap` 里值为 `null` 的档位；
+未写的键（`undefined`）会被当成支持，`off / minimal / low / medium / high` 全都会出现在选择器里。
+所以 `lib/thinking-levels.js` 的 `thinkingLevelMetaFor` 把 DSH 认识的 7 个档位全部显式写出：
+
+- 有 `reasoning_efforts`：`reasoning: true`，上游声明的档位映射为自身，其余（含 `off`）写 `null`；
+  选择器只出现上游真实给的那几档；
+- 没有 `reasoning_efforts`：`reasoning: false`，选择器不显示档位菜单。
+
+没有档位的模型照样吐 `c_reasoning` 思考流（实测 `pro` 有 34–217 字符思考），思考块仍正常显示：
+pi-ai 解析 `reasoning_content` 生成 thinking 事件、DSH 组装 reasoning 块都不检查 `model.reasoning`；
+这个字段只影响「能不能选档位」。免费通道 `lingxi`（`model-s`）上游没有档位、只有
+`thinking: enabled / auto / disabled` 三态开关，插件保持两态（`off` → disabled、`high` → enabled），
+其余档位同样显式写 `null`。
 
 上游会加模型（`hy4` / `hy4-flash` 就是 2026-11-26 新增的），插件内置的离线快照会过时，
 但真实目录一旦拉到就会覆盖它。

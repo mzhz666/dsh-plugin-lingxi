@@ -49,6 +49,8 @@
 
 **默认只开 `lingxi-http`。** 你只需要登录，不需要装任何客户端。
 
+兼容 DSH 0.3.x（含 0.3.0-rc.5）与 0.4.x 预发布（已按 0.4.0-alpha.1 源码适配，未实机验证）。
+
 各版本更新内容见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
@@ -173,6 +175,24 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 - **连续活跃奖励**：连续完成「专家模式」对话 3 / 7 / 14 / 28 天，分别发 100 / 200 / 300 / 500 智点（订阅翻倍）；节点可领时带 `period_key`，领奖 body 为 `{ period_key }`。
 - **每日任务**：每日专家模式对话 +50 智点。
 - **成长任务**：下载客户端 +800、定时任务 / 记忆 / 云文档 / 技能各 +100（一次性）。
+
+### 体验版每月免费权益（800 智点，2026-12-26 新增）
+
+灵犀体验版每月还有一笔 **800 智点** 的免费权益（官方客户端里叫「体验版每月免费权益」，每月 1 号重置）。
+它**不在成长计划里**，而是一个独立接口：
+
+- 状态：`POST /api/public/v1/privileges/monthly/status`。本机账号实测返回 `status: manual_claim`、`reward_amount: 800`、`auto_claim_enabled: false`、`captcha: { type: geetest, captcha_id }`。
+- 自动发放：`POST /api/public/v1/privileges/monthly/auto_claim`，**只有白名单账号**（`status: auto_claim`）才能不走验证直接到账；实测本机账号调它仍返回 `manual_claim / granted_amount: 0`。
+- 手动领取：`POST /api/public/v1/privileges/monthly/claim`，body 为 `{ captcha_type: 'geetest', captcha_params: '{"lot_number","captcha_output","pass_token","gen_time"}' }`，必须带**真过极验（Geetest v4）滑块**的验证结果，服务端才会发放。
+
+插件怎么做的（设置卡片 → 智点页 → 「体验版每月免费权益」）：
+
+- 打开卡片时显示本月状态：可领 / 本月已领取（+800）/ 下次可领日期；
+- 点「立即领取」→ 插件在本机起一个一次性回环小页面并打开一个 Edge/Chrome 小窗口，页面用极验官方 `gt4.js` 渲染滑块，**由你亲自拖动通过**；通过后插件把 `getValidate()` 的四个字段提交给领取接口，成功后自动回读余额并关闭窗口（全程不把 cookie 交给页面，验证结果不缓存、不重放）；
+- `auto_claim` 白名单账号（`auto_claim_enabled: true`）无需滑块，点一下由上游直接发放；
+- 这一步**没有**做成后台静默自动领：服务端要求极验人机验证，只有你本人交互通过才会发，这是上游的规则。
+
+接口封装见 `lib/monthly-privilege.js`，交互流程见 `lib/monthly-claim-flow.js`，路由为 `GET /plugins/dsh-plugin-lingxi/monthly`（查状态）与 `POST /plugins/dsh-plugin-lingxi/monthly/claim`（领取）。
 
 ### 每日专家模式对话 +50（自动，可选）
 成长计划里 `daily_expert_mode` 要求「用专家模式完成一次对话」。插件可以每天自动做一次：
@@ -314,15 +334,15 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 
 **Q：需要装灵犀客户端吗？**
 
-**不需要。** 默认的 `lingxi-http` 通道只要登录态，**每步智点消耗都实时显示**
-（流一结束就采样官方 `credits/balance` 的差值；工具调用步骤同样即时出现）。
+**不需要。** 默认的 `lingxi-http` 通道只要登录态，**每轮智点消耗都实时显示**
+（挂在 assistant 回复底部的「灵犀 · 本轮消耗 X 智点」：每一步结束后按官方 `credits/balance` 的差值实时累计，工具调用步骤同样即时计入；对话一有回复落定，输入框贴士也会自动刷新余额）。
 
 - 同一时刻只有一个调用在结束时，实时值就是最终账单的精确扣费。
-- 多个调用同时结束（例如工具步与标题生成重叠）时，差值按个数均分并显示「约 N」，
-  同时把这一步登记到本地对账文件；约 10 分钟后官方账单（`transaction/list/v2`）
+- 多个调用同时结束（例如工具步与标题生成重叠）时，差值按个数均分，本轮合计显示「约 N 智点（并发估算，稍后按账单校正）」，
+  同时把每一步登记到本地对账文件；约 10 分钟后官方账单（`transaction/list/v2`）
   出现对应记录，插件按 `session_id` + `run_id` 自动换成账单里的权威值（界面会轮询
   宿主路由 `/plugins/dsh-plugin-lingxi/credit-turns`，无需刷新页面）。
-- 实时值没测出来（网络抖动等）的步骤显示「账单待结算」，同样在对上账单后补上。
+- 实时值没测出来（网络抖动等）的步骤在本轮里标为「N 步账单待结算」，同样在对上账单后补上。
 - 对账文件在 `~/.dsh/dsh-connect-lingxi.credits.json`，只保存关联 id 与金额，
   不保存对话内容；账单查询是只读 GET，约每几分钟一次，直到对上或超时（约 45 分钟）。
 - **宿主内部调用也计入「本轮消耗」**：标题生成、时间线报告、压缩摘要等调用同样真扣智点。它们带

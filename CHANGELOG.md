@@ -1,5 +1,39 @@
 # 更新日志
 
+## v4.5.0（未发布）
+
+### 体验版每月免费权益（800 智点）领取（2026-12-26）
+
+- 新增 `lib/monthly-privilege.js`（接口封装）与 `lib/monthly-claim-flow.js`（交互流程），设置卡片智点页新增「体验版每月免费权益」区块：`GET /plugins/dsh-plugin-lingxi/monthly` 查状态、`POST /plugins/dsh-plugin-lingxi/monthly/claim` 领取；`/credits` 路由一并返回 `monthly`。
+- 上游规则（从灵犀桌面客户端 2.0.0 renderer 包与实时抓包确认）：`POST /api/public/v1/privileges/monthly/status` → `manual_claim` 时需要**极验（Geetest v4）滑块**，通过后 `POST …/claim` 带 `{ captcha_type: 'geetest', captcha_params }` 才发放；白名单 `auto_claim` 账号才可由 `POST …/auto_claim` 直接发放。实测本机账号 `manual_claim / 800 智点 / auto_claim_enabled:false`，`auto_claim` 返回 `granted_amount: 0`。
+- 交互：点「立即领取」打开插件自己的回环验证窗口（Edge/Chrome `--app`，官方 `gt4.js` 渲染滑块），用户亲自通过后插件代为提交并回读余额；窗口页不接触 cookie，验证结果不缓存不重放。**未做静默自动领取**（上游要求人机验证）。
+- 单测 `test/monthly-privilege.test.mjs` 15 条（已加入 `npm test`）；另用真实 Edge 窗口跑通「状态 → 滑块 → 提交 → 成功」全链路（领取接口用 mock 拦截，未真实消耗/领取）。
+
+### 思考档位按上游声明如实映射（2026-12-26）
+
+- **问题**：DSH 的 `getSupportedThinkingLevels` 只隐藏 `thinkingLevelMap` 里值为 `null` 的档位，未写的键（`undefined`）会被当作支持。旧实现只写了 `off` 与上游声明的档位，导致有档位的模型在选择器里多出上游不存在的 `minimal`、`medium`（共 6 档），没有档位的模型也出现 5 档假档位。
+- **修法**：新增 `lib/thinking-levels.js` 的 `thinkingLevelMetaFor`，把 DSH 认识的 7 个档位全部显式写出：上游声明过的（当前是 `low` / `high` / `max`）映射为自身，其余（含 `off`）写 `null`。
+- **没有 `reasoning_efforts` 的模型**（`pro` / `max` / `mimo-v2.6-pro` / `hy4` / `hy4-flash` 等）：`reasoning: false`，DSH 不再显示思考档位菜单；思考文本照常显示（pi-ai 与 DSH 的 reasoning 块组装都不看 `model.reasoning`）。
+- **免费通道 `lingxi`**：只有 `off` / `high` 两态，其余档位显式写 `null`。
+- **依据**：2026-12-26 实测上游 HTTP `/sessions/plans` 与 RPC `model/list` 都只返回 `["low","high","max"]` 或没有该字段；官方灵犀客户端内置模型也只渲染低/高/超高，没有档位的模型无此控件。单测见 `test/thinking-levels.test.mjs`。
+- **注意**：旧会话里如果保存过 `medium` 等现在不再提供的档位，DSH 会报 `UNSUPPORTED_REASONING_EFFORT`，在模型选择器里重新选一次真实档位（或改选其他模型）即可。
+
+### 适配 DSH 0.4.0（0.4.0-alpha.1）
+
+- **兼容范围放宽**：`peerDependencies` 增加 `>=0.4.0-alpha.1 <0.5.0-0` 分支（`dsh-llm` / `dsh-llm-pi-ai` / `dsh-settings`），并补上 DSH 0.4 依赖的 `cordis 4.2.2-alpha.3`、`schemastery 3.20.2-alpha.3` 预发布版本分支；0.3.x 与更早版本仍照旧满足。
+- **前端聊天快照兼容层**：DSH 0.4 移除了 `ChatSnapshot.legacy`（`legacy.nodes` / `legacy.turnTimings`）。新增 `chatNodesOf` / `turnTimingsOf` / `normalizeChatNode040` 统一两代快照形状：
+  - 0.3：继续读 `snapshot.legacy.nodes`、`snapshot.legacy.turnTimings`；
+  - 0.4：读 `snapshot.nodes.values()` 的 `assistant-step` 节点（`data.turn / data.time / data.usage` 与 `data.finalNode.messageId / time / usage / interrupted`），轮次时间取 `snapshot.timeline.turns` 的 `start.time` / `end.time`；
+  - 归一结果按原始数组 / 对象缓存，保持 `useChat` 选择器引用稳定。
+  - 消息底部「灵犀 · 本轮消耗」、输入框贴士弹层「最近一轮」、回复落定后约 1 秒自动刷新余额在 0.4 上继续工作。
+- **图片预算补齐**：`IMAGE_BUDGET` 增加 `requestImageBudgetCount: 20`。DSH 0.3.0-rc.5 与 0.4 的 `resolveImageRequestBudget` 都要除以该值，缺省时会算出 `NaN` 字节上限。
+- **pi-ai 1.11 鉴权上下文**：`INERT_AUTH` 增加惰性的 `authContext.env()` / `fileExists()`，不再让 pi-ai 去读宿主环境变量或探测文件。
+
+### 验证口径
+
+- 依据 npm 上 `@deepseek-ai/dsh@0.4.0-alpha.1` 及其依赖包源码逐项比对（`dsh-llm`、`dsh-llm-pi-ai`、`dsh-client-ui-chat`、`dsh-client-ui-conversation`、`dsh-cordis-client-runner`、`dsh-host-webserver`、`cordis`、`schemastery`、`pi-ai 1.11.0`）。
+- 用 0.4 真实节点 / timeline 形状构造快照做行为测试；本机仍为 DSH 0.3.0-rc.5，未在 0.4 实机运行。
+
 ## v4.4.0（2026-12-24）
 
 ### 智点消耗：更准、更及时
