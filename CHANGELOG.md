@@ -1,6 +1,14 @@
 # 更新日志
 
-## v4.5.0（未发布）
+## v4.5.0（2026-12-27）
+
+### 连续活跃奖励节点可直接领取（2026-12-27）
+
+- **2026-12-27 补：全量审计不漏项** —— `milestones` 改为遍历全部（不再只看 `[0]`）；节点自带 `task_key` 时优先用它（否则继承所属里程碑）；`pending_rewards` 与 `nodes` 中同 `period_key` 的条目去重不重复画（官方按 period_key 去重计数）；后端 `growthToTasks` 对未知 `frequency` 的任务兜底进 `oneTime` 列表不丢；`rewardRow` 对 `expired` 显示「已过期」。对齐官方客户端 `pendingClaimCount` 的统计口径：`login_reward + tasks` 的 claimable + 各里程碑 `nodes ∪ pending_rewards` 中 `status==='claimable' && period_key` 按 period_key 去重。回归：`test/growth-plan-mapping.test.mjs` 7 条、`test-milestone-claim-ui.mjs` 扩到 23 项。
+
+- **问题**：成长计划里程碑（连续活跃奖励 3/7/14/28 天）界面把节点画成静态格子，`claimable` 只显示「可领」文字；下面的领取行只读 `pending_rewards`，而实测账号的第 7 天节点 `status: claimable`、`periodKey: 20261221_d7` 在 `nodes` 里、`pending_rewards` 为空 → 插件里领不了。
+- **修法**：`lib/client.js` 里 `status === 'claimable' && periodKey` 的节点渲染「领取」按钮，点击走既有 `doClaim` → `POST /plugins/dsh-plugin-lingxi/claim { taskKey: 'expert_dialogue_milestone', kind: 'milestone', periodKey }` → `growth-plan.js` 的 `POST /growth_plan/tasks/{taskKey}/claim { period_key }`；后端无需改动。
+- 回归：`E:\work\_lx_probe\keep\test-milestone-claim-ui.mjs`（迷你 React 挂载真实 `CreditsPanel`，mock api 验证按钮只出现在 claimable 节点、请求体、成功刷新、失败提示、pendingRewards 兼容）。
 
 ### 体验版每月免费权益（800 智点）领取（2026-12-26）
 
@@ -31,8 +39,9 @@
 
 ### 验证口径
 
-- 依据 npm 上 `@deepseek-ai/dsh@0.4.0-alpha.1` 及其依赖包源码逐项比对（`dsh-llm`、`dsh-llm-pi-ai`、`dsh-client-ui-chat`、`dsh-client-ui-conversation`、`dsh-cordis-client-runner`、`dsh-host-webserver`、`cordis`、`schemastery`、`pi-ai 1.11.0`）。
-- 用 0.4 真实节点 / timeline 形状构造快照做行为测试；本机仍为 DSH 0.3.0-rc.5，未在 0.4 实机运行。
+- 依据 npm 上 `@deepseek-ai/dsh@0.4.0-alpha.1` 与 `@deepseek-ai/dsh@0.4.0-rc.1` 的源码逐项比对（rc.1：`dsh-llm-pi-ai` / `dsh-settings` / `dsh-host-webserver` / `dsh-client-ui-slots` / `dsh-web-frontend` / `dsh-web-app` 与 alpha.1 一致；`dsh-llm` 仅图片坐标提示等非破坏性改动，`registerAdapter` / `resolveCallWithInfo` / 思考档位判定不变；`cordis` 4.3.0 仅新增 task/namespace；`schemastery` 3.21.0 与 3.20.2-alpha.3 同字节；`pi-ai` 1.12.0 的 `openai-completions` / `models` 与 1.11.0 同字节；rc.1 客户端模块图新增 `dsh.client.external` 排序，插件的 `react` / `react-dom` 属基线共享模块、无需声明）。rc.1 自带 `evaluatePluginCompatibility` 对 v4.5.0 的 peer 范围判定为兼容。
+- 用 0.4 真实节点 / timeline 形状构造快照做行为测试；本机仍为 DSH 0.3.0-rc.5（实机验证），**未在 0.4 实机运行**（rc.1 只做了源码级核对，未安装）。
+- 实机验证（DSH 0.3.0-rc.5）：三类奖励、专家对话、每月 800 智点领取弹窗、连续活跃奖励第 7 天 +200 领取（`claimedAt` 与余额 +200 额度均对上）、成长计划全量审计；`npm test` 117/117。
 
 ## v4.4.0（2026-12-24）
 
