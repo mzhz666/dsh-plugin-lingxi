@@ -188,6 +188,8 @@ cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tiers: [] }
 
 ## 保存后必须重启 DSH 才生效
 
+> 2026-12-31 晚补充：**通道开关（`httpEnabled` / `rpcEnabled`）已改为保存即热生效**，不再需要重启 DSH（见 CHANGELOG v4.5.1「通道开关保存即热生效」）。下文是当年修复「模型启用勾选保存后不生效」的记录（`enabledModelIds`），仍然适用。
+
 ### 根因
 
 DSH 客户端的 `ModelCatalogDirectory` 把模型目录缓存进一个 `status === 'ready'`
@@ -436,3 +438,11 @@ WPS 官方论坛（[@金山办公 回复](https://bbs.wps.cn/topic/103035)）：
 
 **刻意不把 401 算进风控** —— 那是真的登录失效，提示必须区分开。
 
+
+---
+
+## 回答被截断并提示「已达到输出 token 上限」
+
+DSH 在收到 `turn/end reason = max-tokens`（pi-ai `stopReason: "length"`）时显示这条提示，已有输出保留，发送「继续」会开新的一轮请求续写。
+
+**2026-12-31 晚修**：以前 HTTP 主对话 DSH 不发请求级 `max_tokens`，插件就落到固定 `8192` 并写进 `base_llm_arguments.max_tokens`，导致 `deepseek-v4.1-flash-1214`（上游 `max_new_tokens=393216`、窗口 1,048,576，描述符上限 262144）在思考阶段吐满 8192 就被截断。现在 HTTP 与 RPC 两个通道都按模型目录声明的真实输出能力取默认上限，公式与描述符相同：`min(max_new_tokens, floor(contextWindow × 0.25))`，逻辑在 `lib/model-limits.js`。显式传入的 `max_tokens`（标题生成等）仍优先。模型不在目录里且兜底表也没有时，才退回 8192。

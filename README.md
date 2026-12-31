@@ -45,7 +45,40 @@
 | `lingxi-rpc` | 同一批 14 个 | ⚠️ 提示词模拟 | ✅ | ✅ 需要 | 备用通道 |
 | `lingxi` | 1 个（`model-s`） | ❌ 上游已砍 | ❌ | ❌ 不需要 | 免费兜底，仅对话 |
 
-三条通道的开关都在**插件设置卡片顶部**，带实时状态（运行中 / 未就绪 / 已关闭）。
+### 设置卡片的分区（2026-12-29 起）
+
+插件设置页（左侧「灵犀 (WPS)」）和侧边栏的灵犀页现在是**五个标签页**，不再把所有功能平铺在一页里：
+
+| 标签页 | 放什么 |
+|---|---|
+| **账户** | 登录状态 / 凭据时间 / 来源、扫码登录 / 验证凭据 / 移除当前账号、多账号管理（切换 / 备注 / 添加）、账号迁移（导出 / 导入） |
+| **通道与模型** | 三条通道的开关与实时状态、通道对比表（默认折叠）、模型启用 |
+| **智点** | 余额与额度明细、体验版每月免费权益、每日登录奖励、连续活跃奖励（里程碑）、每日任务、成长任务、刷新。可领数量 > 0 时标签上显示数字角标 |
+| **自动化** | 自动签到（开关 / 时间 / 随机浮动 / 立即手动签到 / 记录）、每日专家模式对话 +50 |
+| **偏好** | 输入框智点贴士的显示方式、侧边栏入口开关、登录窗口说明 |
+
+- 默认停在「**智点**」（最常看）；没登录时会自动落到「账户」去扫码登录；上次停留的标签记在浏览器 localStorage（键名 `dsm-lx.settings-tab`）。
+- 标签页**按需首次加载**：首次打开只请求当前标签用到的数据，切到别的标签才加载那一组；之后再切回不会重新请求，面板里的编辑状态也保留。
+- 输入框智点贴士弹层里的「详细设置」会**直达「智点」标签**。
+- 顶部只有一句描述「把 WPS 灵犀接入 DeepSeek Harness」和诊断横幅（如 RPC 未就绪告警），始终显示在所有标签之上；描述行旁有「**设置页数据 · HTTP**」标识，说明各分区的数据读取走的是 HTTP 接口、不经过模型通道 / RPC（标签页切换本身是纯前端行为，不发任何请求）。「三条通道」的开关不再挂在页头，而是归到「通道与模型」标签页里。
+- 键盘：标签栏支持 ← / → / Home / End 切换并移焦点。
+
+三条通道的开关在「**通道与模型**」标签页（页内上方有「三条通道」小标题），带实时状态（运行中 / 未就绪 / 已关闭）。
+
+**通道开关保存即热生效（2026-12-31 晚起，无需重启 DSH）**：
+
+- 点开关 → `POST /plugins/dsh-plugin-lingxi/channels` 先把改动原子写入 `~/.dsh/dsh-connect-lingxi.settings.json`，随即更新运行时开关、创建新启用通道的客户端并广播 `llm/adapters-updated`，模型选择器立刻按新开关增删模型；同时无需重启就能在 `/status`、账号面板「对话探测走 HTTP 还是 RPC」标识与专家任务里看到新状态。
+- 三条 provider（`lingxi` / `lingxi-http` / `lingxi-rpc`）始终注册；`lingxi-http` 与 `lingxi-rpc` 关闭时返回空模型列表（DSH 会过滤掉空分组），热启用时下一次 `getModels()` 立即发布模型。旧会话里保存的通道选择也不会失效：`lingxi-rpc` 关闭时请求自动转发到 HTTP，`lingxi-http` 关闭时请求自动转发到 RPC（需另一条已启用；两条都关会被后端以 400 拒绝）。
+- 停用通道时若有已发出的请求：旧客户端会等这些在途请求全部结束后再释放（RPC 子进程同样延后 `dispose`），不会中途切断正在进行的回合；之后再启用会创建新实例（HTTP 客户端重建时智点计量器一并重建，账本文件落盘保留）。
+- 只有极端情况下运行时切换本身抛错（响应里 `restartRequired:true`、界面提示重启），才需要重启 DSH 兜底；正常情况下保存后立即生效。
+
+**单次输出上限按模型真实能力取值（2026-12-31 晚起，HTTP 与 RPC 两个通道都生效）**：
+
+- 上游模型目录（HTTP `/sessions/plans` 与 RPC `model/list`）为每个模型声明 `max_context_tokens` 与 `max_new_tokens`；插件用统一公式 `min(max_new_tokens, floor(contextWindow × 0.25))` 算出该模型的单次输出上限（与 DSH 模型描述符 `maxTokens` 同口径，25% 上限是为 DSH `compaction-basic` 压力预算留余量）。
+- 主对话 DSH 默认不传请求级 `max_tokens`：以前 HTTP 通道落到固定 `8192`，会把 `deepseek-v4.1-flash-1214`（上游 `max_new_tokens=393216`、窗口 1,048,576 → 上限 **262144**）截在 8192，DSH 显示「已达到输出 token 上限」。现在 HTTP `handleHttpChat` 通过 `resolveMaxTokens(modelId)` 取该值并实际发给灵犀；RPC `handleRpcChat` 也按当前模型取同一值，并作为 `run/start` 的可选顶层 `max_tokens` 传给 app-server（RPC 字段的实机效果待确认；HTTP 路径已确定生效）。
+- 优先级（两个通道一致）：DSH 显式传入的 `max_tokens` / `max_completion_tokens`（例如标题生成的 64）→ 模型目录声明的真实输出能力 → 兜底（HTTP 用 `defaultMaxTokens`，RPC 不传该字段由 app-server 决定）。模型不在目录里且兜底表也查不到时才退回旧值 8192；拿不到模型目录不会让请求失败。
+- 实测示例：`deepseek-v4.1-flash-1214` / `deepseek-v4-pro-0813` → 262144；`qwen3.8_flash` → 131072；`qwen4_max`（窗口 1,000,000）→ 250000；`hy4` / `hy4-flash` → 65536；`doubao-seed-2-2-turbo-261215`（窗口 1,048,576）→ 262144。
+- 对话探测（第 2 层）的预算不受影响：HTTP 探测仍 `max_tokens=8`、RPC 探测仍不传 `max_tokens`；测速仍用 256。
 
 **默认只开 `lingxi-http`。** 你只需要登录，不需要装任何客户端。
 
@@ -171,15 +204,44 @@ powershell -ExecutionPolicy Bypass -File .\refresh-lingxi-cred.ps1
 
 灵犀客户端 2.0 起签到改成了「灵犀成长计划」，插件已同步：
 
-- **每日登录奖励**（即签到）：体验版每天 100 智点、每月上限 1,500；订阅用户每天 200、无月度上限；领取后 31 天有效。签到接口换成 `GET /api/public/v1/growth_plan` + `POST /api/public/v1/growth_plan/tasks/{task_key}/claim`。月度额度领满会返回 `limit_reached`，界面显示「本月已领满」。
-- **连续活跃奖励**：连续完成「专家模式」对话 3 / 7 / 14 / 28 天，分别发 100 / 200 / 300 / 500 智点（订阅翻倍）；节点可领时带 `period_key`，领奖 body 为 `{ period_key }`。设置卡片里**可领的节点直接显示「领取」按钮**（2026-12-27 修：此前节点只显示不可点的「可领」文字、`pending_rewards` 为空时领不了）。
+- **每日登录奖励**（即签到）：体验版每天 100 智点、每月上限 1,500；订阅用户每天 200、无月度上限（若上游给出 `subscriber_monthly_reward_limit` 则显示「每月最多 N 智点」）；领取后 31 天有效。签到接口换成 `GET /api/public/v1/growth_plan` + `POST /api/public/v1/growth_plan/tasks/{task_key}/claim`。月度额度领满会返回 `limit_reached`，界面显示「本月已领满」。**界面按上游 `current_reward_tier` 自动切换订阅/体验版文案**：订阅账号显示「订阅用户」标签与订阅档金额（200/天），体验版账号多一行「订阅后可领 X 智点/天」预览。
+- **连续活跃奖励**：连续完成「专家模式」对话 3 / 7 / 14 / 28 天，分别发 100 / 200 / 300 / 500 智点（订阅翻倍）；节点可领时带 `period_key`，领奖 body 为 `{ period_key }`。设置卡片里**可领的节点直接显示「领取」按钮**（2026-12-27 修：此前节点只显示不可点的「可领」文字、`pending_rewards` 为空时领不了）。**订阅档提示（2026-12-29 补）**：节点金额按上游 `reward_amount` 原样显示（发奖时锁定的档位，官方 `reward_tier`）——订阅账号在订阅档节点上看到「含订阅加赠 X 智点」、在仍是 free 档的节点上看到「订阅奖励未激活」；体验版账号看到「订阅可领 X 智点」预览。
 - **每日任务**：每日专家模式对话 +50 智点。
 - **成长任务**：下载客户端 +800、定时任务 / 记忆 / 云文档 / 技能各 +100（一次性）。
+
+### 账号连通性体检（只读，不消耗智点，2026-12-31 新增）
+
+账户标签页的账号面板里，每个账号行有一个「**体检**」按钮，标题行有「**全部体检**」按钮。体检对每个账号依次打两个**只读 GET**：
+
+1. `/api/public/v1/credits/balance` —— 凭据是否有效、网络通不通、上游是否正常，顺便报余额；
+2. `/api/public/v1/growth_plan` —— 成长计划接口是否正常，顺便报账号档位（体验版 / 订阅用户）、当前可领数（口径同官方 pendingClaimCount）与连续活跃天数。
+
+**不领奖、不改凭据、不刷昵称、不新建会话、不消耗智点。** 结果直接显示在该账号行下方：
+
+```
+✓ 连通  [HTTP 接口]  正常 · 余额 6734 智点 · 体验版，可领 2 项
+✓ 余额接口  25 ms
+✓ 成长计划  25 ms
+只读体检，不消耗智点 · 走 HTTP 接口 · 检查于 2026-12-31 12:30
+```
+
+**通道标识**：只读体检、订阅档位与成长计划显示走的是云端 HTTP 公开接口（带账号 cookie 的只读 GET），**不经过三条模型通道、也没有 RPC 版本**；把 `lingxi-http` 通道关掉它们照常工作。界面上这些位置都带「HTTP 接口」小标签（账号面板静态提示、每条体检结果、智点面板标题下），标签页描述行也有「设置页数据 · HTTP」。
+
+失败时第一行变红 `✗ 异常` 并给出归类原因（登录态已过期 401 / 被上游拒绝 403 / 限流 429 / 上游 5xx / 超时 / 网络不通 / 返回形状不对）；余额接口 401/403 时不再继续打成长计划。`全部体检` 会按账号顺序逐个跑（每行出结果就更新），全部结束后弹一条汇总提示。接口为 `POST /plugins/dsh-plugin-lingxi/accounts/probe`（`{ id }` 或空 body = 全部），实现在 `lib/index.js` 的 `probeAccountHealth`。
+
+**对话探测（第 2 层，会扣费，可选；HTTP/RPC 可选，未选择时按开关自动）**：只读体检证明不了「对话推理」这层真的通（被风控 403000001 时余额接口正常但对话返回 403）。每个账号行还有「**对话探测**」按钮：
+
+- **HTTP/RPC 通道选择器（2026-12-31 晚新增）**：账号面板顶部提示行有「对话探测通道：`HTTP` `RPC`」两个分段按钮。`HTTP` 始终可选；`RPC` 只在 `rpcEnabled === true`（通道开关启用了「灵犀专家 RPC」）时可点，未启用时禁用并在 tooltip 说明去哪开。选择存 `localStorage['dsm-lx.chat-probe-via']`（`'http' | 'rpc'`），重开设置页 / 重启 DSH 仍记住；探测进行中两个按钮暂时禁用。**从未手动选过时保持原有自动口径**：RPC 启用则选 `RPC`，否则 `HTTP`（文案显示「· 默认」）；保存过 `rpc` 但当前 RPC 被关闭时，实际回落到 `HTTP` 并在标签上写「（RPC 未启用）」，偏好保留，重新启用 RPC 后恢复。确认框、进行中文案、POST 的 `via`、行内「通道 HTTP / RPC」标签都跟当前选择（或实际回退结果）走；
+- 点击先弹确认框写明代价与当前通道；取消不发请求。**HTTP 通道**：以该账号 cookie 走一遍真实 HTTP 对话链路：建临时会话 → 领 run → 发一条极短对话（默认模型 `hy4-flash`，`max_tokens` 8）→ 读回复 → 尽力删除临时会话；
+- **RPC 分支只在 `rpcEnabled === true`（通道开关里启用了「灵犀专家 RPC」）时才会走**：用该账号凭据懒启动一个临时 `lingxi.exe --stdin`（app-server）→ `session/start` 建临时会话 → `run/start` 发同一条极短提示（模型 `hy4-flash`）→ 读 `component.content` 正文 / `token_usage.updated` / `run.end` → 尽力 `session/delete` → `dispose` 关闭临时子进程。RPC 未启用时后端不会调用这条分支、也不会启动客户端；即使显式传 `via: 'rpc'` 也直接 400 拒绝。RPC 启用但没有就绪（没装客户端/握手失败）时选了 RPC 会如实报失败，不静默改走 HTTP；想测 HTTP 重新点选 `HTTP` 即可；
+- **会真实扣费**（约 1 智点，以灵犀账单为准，即使失败只要请求到了推理层也可能扣）；**不自动、不定时、不批量**，只探测你点的那一个账号；
+- 结果在该行下方：`✓ 对话连通 / ✗ 对话不通 + 摘要`，以及「通道 HTTP / RPC」、模型、首字延迟、总耗时、输出 tokens、finish 原因（仅 HTTP 有该字段）；失败时归类：HTTP 分支为 `auth`（401/403 登录态）、`risk`（403 风控：无权限/PermissionDenied 或 x-waf 头）、`rate_limited`（429）、`upstream`（5xx）、`bad_request`（4xx）、`stream_error`（流内错误帧）、`empty`（200 但空回复）、`timeout`、`network`；RPC 分支为 `auth`（凭据不可用）、`unavailable`（客户端/配置缺失、握手或登录失败）、`timeout`、`upstream`（RpcError）、`stream_error`、`empty`、`bad_body`、`error`，并写明临时会话是否已清理；RPC 分支额外上报 `run.end` 的真实 `credit_consumed`（有多少报多少，没有就是 null）。RPC 的 `run/start` 可选顶层 `max_tokens` 在对话探测分支里刻意不传（app-server 用自身默认；普通 RPC 对话通道的默认上限按模型真实能力传，见下文「单次输出上限」），所以 RPC 探测不限额、`finishReason` 为 null（协议没有该字段）；
+- 接口为 `POST /plugins/dsh-plugin-lingxi/accounts/chat-probe`（`{ id, model?, maxTokens?, via? }`，`via` 可省略或 `auto`：RPC 启用时走 RPC、否则 HTTP；也支持显式 `http` / `rpc`，其中 `rpc` 仅在启用时可用；前端现在总是发显式 `http` 或 `rpc`——用户在界面上选的通道）。HTTP 实现在 `lib/lingxi-http.js` 的 `probeChatWithCredential`，RPC 实现在 `lib/rpc-probe.js` 的 `probeChatWithRpc`（临时实例，只用传入的那个账号凭据，不碰主 RPC 实例与全局当前凭据）。
 
 ### 体验版每月免费权益（800 智点，2026-12-26 新增）
 
 灵犀体验版每月还有一笔 **800 智点** 的免费权益（官方客户端里叫「体验版每月免费权益」，每月 1 号重置）。
-它**不在成长计划里**，而是一个独立接口：
+它**不在成长计划里**，而是一个独立接口。**这是免费套餐的权益**：官方客户端只把它挂在「免费套餐」卡片上；订阅用户拿的是订阅套餐按月发放的智点。插件因此按档位处理——账号 `current_reward_tier === 'subscriber'` 且上游状态不是可领时，设置卡片里不再显示这块；若上游明确返回 `manual_claim` / `auto_claim`，照常显示并可领取。体验版账号行为不变：
 
 - 状态：`POST /api/public/v1/privileges/monthly/status`。本机账号实测返回 `status: manual_claim`、`reward_amount: 800`、`auto_claim_enabled: false`、`captcha: { type: geetest, captcha_id }`。
 - 自动发放：`POST /api/public/v1/privileges/monthly/auto_claim`，**只有白名单账号**（`status: auto_claim`）才能不走验证直接到账；实测本机账号调它仍返回 `manual_claim / granted_amount: 0`。

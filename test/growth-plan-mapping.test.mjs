@@ -60,6 +60,9 @@ const node = (day, status, periodKey, extra = {}) => ({
   rewardAmount: extra.rewardAmount ?? [100, 200, 300, 500][Math.floor(day / 7)] ?? 0,
   freeAmount: 100,
   subscriberAmount: 200,
+  baseAmount: extra.baseAmount ?? extra.rewardAmount ?? null,
+  subscriptionBonusAmount: extra.subscriptionBonusAmount ?? 0,
+  tier: extra.tier ?? '',
   status,
   periodKey,
   claimDeadline: null,
@@ -68,7 +71,7 @@ const node = (day, status, periodKey, extra = {}) => ({
 
 const mkPlan = (over = {}) => ({
   userId: 'u1',
-  loginReward: [{ taskKey: 'daily_check_in', title: '每日登录奖励', status: 'claimable', periodKey: '20261227', rewardAmount: 100, tier: 'free', freeAmount: 100, subscriberAmount: 200, monthlyClaimed: 500, freeMonthlyLimit: 1500, monthlyResetAt: '2027-01-01T00:00:00+08:00', expiresAt: null, claimedAt: null, rewardDurationDays: 31 }],
+  loginReward: [{ taskKey: 'daily_check_in', title: '每日登录奖励', status: 'claimable', periodKey: '20261227', rewardAmount: 100, tier: 'free', freeAmount: 100, subscriberAmount: 200, monthlyClaimed: 500, freeMonthlyLimit: 1500, subscriberMonthlyLimit: null, monthlyResetAt: '2027-01-01T00:00:00+08:00', expiresAt: null, claimedAt: null, rewardDurationDays: 31 }],
   tasks: [
     { taskKey: 'daily_expert_mode', title: '每日专家模式对话', status: 'claimable', frequency: 'daily', rewardAmount: 50, periodKey: '20261227', action: 'expert_mode' },
     { taskKey: 'try_memory', title: '体验记忆能力', status: 'claimable', frequency: 'one_time', rewardAmount: 100, periodKey: 'once', action: 'memory' },
@@ -142,6 +145,77 @@ test('claimAny：只给 periodKey 而不给 kind 时，也按该 periodKey 找�
   await claimAny({}, { taskKey: 'expert_dialogue_milestone', periodKey: '20261221_d14' })
   assert.equal(calls[0].periodKey, '20261221_d14')
   assert.equal(calls[0].kind, 'milestone')
+})
+
+test('growthToTasks：订阅相关字段透传（checkIn 的 subscriberMonthlyLimit、节点 tier/base/bonus/free/subscriber）', () => {
+  const { growthToTasks } = load()
+  const p = mkPlan()
+  p.loginReward[0].tier = 'subscriber'
+  p.loginReward[0].rewardAmount = 200
+  p.loginReward[0].subscriberAmount = 200
+  p.loginReward[0].subscriberMonthlyLimit = 6000
+  p.milestones[0].tier = 'subscriber'
+  p.milestones[0].nodes[1] = node(7, 'claimable', '20261221_d7', { rewardAmount: 400, baseAmount: 200, subscriptionBonusAmount: 200, tier: 'subscriber' })
+  p.milestones[0].pendingRewards = [node(14, 'claimable', '20261221_d14', { rewardAmount: 600, baseAmount: 300, subscriptionBonusAmount: 300, tier: 'subscriber', taskKey: 'x' })]
+  const out = growthToTasks(p, '2026-12-29')
+  assert.equal(out.checkIn.tier, 'subscriber')
+  assert.equal(out.checkIn.todayReward, 200, '签到按钮金额用上游 reward_amount（已是订阅档 200），不写死免费档')
+  assert.equal(out.checkIn.subscriberMonthlyLimit, 6000)
+  const m = out.growth.milestones[0]
+  assert.equal(m.tier, 'subscriber')
+  const d7 = m.nodes.find((n) => n.day === 7)
+  assert.equal(d7.rewardAmount, 400)
+  assert.equal(d7.baseAmount, 200)
+  assert.equal(d7.subscriptionBonusAmount, 200)
+  assert.equal(d7.tier, 'subscriber')
+  const pr = m.pendingRewards[0]
+  assert.equal(pr.rewardAmount, 600)
+  assert.equal(pr.tier, 'subscriber')
+  assert.equal(pr.baseAmount, 300)
+  assert.equal(pr.subscriptionBonusAmount, 300)
+  assert.equal(pr.freeAmount, 100, 'pendingRewards 也带 free/subscriber 预览数额')
+  assert.equal(pr.subscriberAmount, 200)
+})
+
+test('growthToTasks：节点档位 free（订阅前达成、奖励未激活）时按上游原额透传', () => {
+  const { growthToTasks } = load()
+  const p = mkPlan()
+  p.loginReward[0].tier = 'subscriber'
+  p.milestones[0].tier = 'subscriber'
+  p.milestones[0].nodes[1] = node(7, 'claimable', '20261221_d7', { rewardAmount: 200, baseAmount: 200, subscriptionBonusAmount: 0, tier: 'free' })
+  const d7 = growthToTasks(p, '2026-12-29').growth.milestones[0].nodes.find((n) => n.day === 7)
+  assert.equal(d7.rewardAmount, 200)
+  assert.equal(d7.tier, 'free')
+  assert.equal(d7.subscriptionBonusAmount, 0)
+})
+
+test('normalizePlan（growth-plan.js）：节点保留 reward_tier 与订阅加成字段', async () => {
+  const { normalizePlanForTest } = await import('../lib/growth-plan.js').catch(() => ({}))
+  // normalizePlan 未导出时改用源码抠取验证（避免为测试改生产导出）
+  if (typeof normalizePlanForTest === 'function') return normalizePlanForTest()
+  const src = readFileSync(join(repoRoot, 'lib/growth-plan.js'), 'utf8')
+  const a = src.indexOf('function normalizeNode(n) {')
+  const b = src.indexOf('function normalizePlan(d) {')
+  const fn = new Function(src.slice(b, src.indexOf('\n}', b) + 2) + '\n' + src.slice(a, src.indexOf('\n}', a) + 2) + '\nreturn normalizePlan')()
+  const plan = fn({
+    user_id: 'u1',
+    login_reward: [{ task_key: 'daily_check_in', reward_amount: 200, status: 'claimable', current_reward_tier: 'subscriber', subscriber_monthly_reward_limit: null, free_reward_amount: 100, subscriber_reward_amount: 200 }],
+    tasks: [],
+    milestones: [{
+      task_key: 'expert_dialogue_milestone', current_reward_tier: 'subscriber',
+      nodes: [{ day: 7, reward_amount: 400, base_reward_amount: 200, subscription_bonus_amount: 200, reward_tier: 'subscriber', free_reward_amount: 200, subscriber_reward_amount: 400, status: 'claimable', period_key: '20261221_d7' }],
+      pending_rewards: [],
+    }],
+  })
+  assert.equal(plan.loginReward[0].tier, 'subscriber')
+  assert.equal(plan.loginReward[0].subscriberMonthlyLimit, null)
+  const n = plan.milestones[0].nodes[0]
+  assert.equal(n.tier, 'subscriber', '节点 reward_tier 必须保留')
+  assert.equal(n.baseAmount, 200)
+  assert.equal(n.subscriptionBonusAmount, 200)
+  assert.equal(n.subscriberAmount, 400)
+  assert.equal(n.freeAmount, 200)
+  assert.equal(plan.milestones[0].tier, 'subscriber')
 })
 
 test('claimAny：daily / one_time 任务与每日登录走各自 kind', async () => {
